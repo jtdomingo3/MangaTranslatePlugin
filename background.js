@@ -129,14 +129,14 @@ You are analyzing a single manga page image. Detect ALL Japanese text in speech 
 For each text block:
 1. Read the Japanese text exactly.
 2. Translate it to natural, conversational English.
-3. Provide a TIGHT bounding box [ymin, xmin, ymax, xmax] that covers ONLY the text area.
+3. Provide a TIGHT bounding box [xmin, ymin, xmax, ymax] that covers ONLY the text area.
 
 Coordinate system:
 - Values range from 0 to 1000
 - (0, 0) = top-left corner of the image
 - (1000, 1000) = bottom-right corner of the image
-- ymin/ymax = vertical (top/bottom)
 - xmin/xmax = horizontal (left/right)
+- ymin/ymax = vertical (top/bottom)
 
 CRITICAL RULES for bounding boxes:
 - The box MUST tightly wrap the text content, matching the speech bubble or text area boundaries.
@@ -145,7 +145,7 @@ CRITICAL RULES for bounding boxes:
 - For vertical Japanese text, the box should be tall and narrow.
 
 Return ONLY valid JSON, no other text.
-Output format: {"text_elements": [{"japanese_text": "...", "english_translation": "...", "box_2d": [ymin, xmin, ymax, xmax]}]}`;
+Output format: {"text_elements": [{"japanese_text": "...", "english_translation": "...", "box_2d": [xmin, ymin, xmax, ymax]}]}`;
 
   const models = ['meta-llama/llama-4-scout-17b-16e-instruct'];
   let lastError = '';

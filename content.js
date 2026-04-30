@@ -33,9 +33,25 @@
 
   EVENTS_TO_BLOCK.forEach(eventType => {
     window.addEventListener(eventType, function(e) {
-      // If clicking on our extension UI:
-      // - For 'click': do NOT intercept — let it reach our button's handler
-      // - For mousedown/pointerdown/etc: stop propagation to hide from ad scripts
+      if (eventType === 'click') {
+        // Coordinate-based interceptor: if click falls within our button, intercept it!
+        // This defeats invisible full-page ad overlays.
+        const buttons = document.querySelectorAll('.manga-translate-btn');
+        for (const btn of buttons) {
+          const rect = btn.getBoundingClientRect();
+          if (rect.width > 0 && e.clientX >= rect.left && e.clientX <= rect.right &&
+              e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            console.log('[MangaTranslate] Coordinate intercept: Triggering button, blocking ad.');
+            btn.dispatchEvent(new CustomEvent('mt-click'));
+            return;
+          }
+        }
+      }
+
+      // If clicking directly on our extension UI:
       const target = e.target;
       if (target && (
         target.closest('.manga-translate-btn') ||
@@ -46,13 +62,11 @@
           // Block mousedown/pointerdown from reaching ad scripts
           e.stopImmediatePropagation();
         }
-        // NEVER block click — it must reach our button's handler
         return;
       }
 
       // On manga sites: block ALL clicks that try to navigate/open popups
-      // by preventing default on <a> tags that look like ad links
-      if (target) {
+      if (eventType === 'click' && target) {
         const link = target.closest('a');
         if (link) {
           const href = link.href || '';
@@ -230,11 +244,7 @@ function attachTranslateButton(img) {
     `;
 
     // ---- Click handler with maximum protection ----
-    btn.addEventListener('click', function handleBtnClick(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-
+    function triggerTranslation() {
       if (btn.classList.contains('loading')) return;
 
       console.log('[MangaTranslate] Translate button clicked for image');
@@ -246,8 +256,17 @@ function attachTranslateButton(img) {
         btn.classList.remove('loading');
         btn.querySelector('span').textContent = 'Translate';
       });
+    }
 
-      return false;
+    // Handle custom event from our coordinate interceptor
+    btn.addEventListener('mt-click', triggerTranslation);
+
+    // Standard click handler (if ad overlay isn't present)
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      triggerTranslation();
     }, true);
 
     // Stop ad scripts from seeing mousedown/mouseup/pointerdown
@@ -368,13 +387,15 @@ async function translateAllDetectedImages() {
 function renderTranslations(img, elements, wrapper) {
   const displayWidth = img.clientWidth;
   const displayHeight = img.clientHeight;
+  const imgLeft = img.offsetLeft;
+  const imgTop = img.offsetTop;
 
   console.log(`[MangaTranslate] Rendering ${elements.length} overlays on ${displayWidth}x${displayHeight}`);
 
   elements.forEach(el => {
     if (!el.box_2d || el.box_2d.length < 4) return;
 
-    const [ymin, xmin, ymax, xmax] = el.box_2d;
+    const [xmin, ymin, xmax, ymax] = el.box_2d;
     const widthRaw = xmax - xmin;
     const heightRaw = ymax - ymin;
 
@@ -382,26 +403,28 @@ function renderTranslations(img, elements, wrapper) {
     if (widthRaw < 5 || heightRaw < 5) return;
     if (heightRaw > 800 && widthRaw < 100) return;
 
-    const top = ymin / 10;
-    const left = xmin / 10;
-    const width = widthRaw / 10;
-    const height = heightRaw / 10;
+    // Use absolute pixels based on the image's exact position
+    // This makes placement accurate regardless of wrapper dimensions
+    const pxTop = imgTop + (ymin / 1000) * displayHeight;
+    const pxLeft = imgLeft + (xmin / 1000) * displayWidth;
+    const pxWidth = (widthRaw / 1000) * displayWidth;
+    const pxHeight = (heightRaw / 1000) * displayHeight;
 
     const overlay = document.createElement('div');
     overlay.className = 'manga-translate-overlay';
-    overlay.style.top = `${top}%`;
-    overlay.style.left = `${left}%`;
-    overlay.style.width = `${width}%`;
-    overlay.style.height = `${height}%`;
+    
+    overlay.style.top = `${pxTop}px`;
+    overlay.style.left = `${pxLeft}px`;
+    overlay.style.width = `${pxWidth}px`;
+    overlay.style.height = `${pxHeight}px`;
     overlay.title = `Original: ${el.japanese_text}`;
 
     const textSpan = document.createElement('span');
     textSpan.textContent = el.english_translation;
     overlay.appendChild(textSpan);
+    
     wrapper.appendChild(overlay);
 
-    const pxWidth = (width / 100) * displayWidth;
-    const pxHeight = (height / 100) * displayHeight;
     setTimeout(() => adjustFontSize(textSpan, pxWidth, pxHeight), 0);
   });
 }
