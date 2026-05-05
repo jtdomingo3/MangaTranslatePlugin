@@ -385,12 +385,7 @@ async function translateAllDetectedImages() {
 // ---- Overlay Rendering ----
 
 function renderTranslations(img, elements, wrapper) {
-  const displayWidth = img.clientWidth;
-  const displayHeight = img.clientHeight;
-  const imgLeft = img.offsetLeft;
-  const imgTop = img.offsetTop;
-
-  console.log(`[MangaTranslate] Rendering ${elements.length} overlays on ${displayWidth}x${displayHeight}`);
+  console.log(`[MangaTranslate] Rendering ${elements.length} overlays`);
 
   elements.forEach(el => {
     if (!el.box_2d || el.box_2d.length < 4) return;
@@ -403,20 +398,14 @@ function renderTranslations(img, elements, wrapper) {
     if (widthRaw < 5 || heightRaw < 5) return;
     if (heightRaw > 800 && widthRaw < 100) return;
 
-    // Use absolute pixels based on the image's exact position
-    // This makes placement accurate regardless of wrapper dimensions
-    const pxTop = imgTop + (ymin / 1000) * displayHeight;
-    const pxLeft = imgLeft + (xmin / 1000) * displayWidth;
-    const pxWidth = (widthRaw / 1000) * displayWidth;
-    const pxHeight = (heightRaw / 1000) * displayHeight;
-
     const overlay = document.createElement('div');
     overlay.className = 'manga-translate-overlay';
     
-    overlay.style.top = `${pxTop}px`;
-    overlay.style.left = `${pxLeft}px`;
-    overlay.style.width = `${pxWidth}px`;
-    overlay.style.height = `${pxHeight}px`;
+    // Store normalized coordinates for resize events
+    overlay.dataset.xmin = xmin;
+    overlay.dataset.ymin = ymin;
+    overlay.dataset.widthRaw = widthRaw;
+    overlay.dataset.heightRaw = heightRaw;
     overlay.title = `Original: ${el.japanese_text}`;
 
     const textSpan = document.createElement('span');
@@ -425,8 +414,86 @@ function renderTranslations(img, elements, wrapper) {
     
     wrapper.appendChild(overlay);
 
-    setTimeout(() => adjustFontSize(textSpan, pxWidth, pxHeight), 0);
+    // Initial position
+    updateOverlayPosition(overlay, img);
   });
+
+  // Attach ResizeObserver to keep overlays perfectly aligned during window resizes or dynamic layout shifts
+  if (!img._mtResizeObserver) {
+    const observer = new ResizeObserver(() => {
+      const overlays = wrapper.querySelectorAll('.manga-translate-overlay');
+      overlays.forEach(overlay => updateOverlayPosition(overlay, img));
+    });
+    observer.observe(img);
+    img._mtResizeObserver = observer;
+  }
+}
+
+function getRenderedImageRect(img) {
+  const { clientWidth, clientHeight, naturalWidth, naturalHeight } = img;
+  const style = window.getComputedStyle(img);
+  const objectFit = style.objectFit;
+
+  let actualWidth = clientWidth;
+  let actualHeight = clientHeight;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  // Handle CSS object-fit letterboxing
+  if ((objectFit === 'contain' || objectFit === 'scale-down') && naturalWidth && naturalHeight) {
+    const imgRatio = naturalWidth / naturalHeight;
+    const containerRatio = clientWidth / clientHeight;
+
+    if (containerRatio > imgRatio) {
+      // Constrained by height, horizontal letterboxing
+      actualHeight = clientHeight;
+      actualWidth = clientHeight * imgRatio;
+      offsetX = (clientWidth - actualWidth) / 2;
+    } else {
+      // Constrained by width, vertical letterboxing
+      actualWidth = clientWidth;
+      actualHeight = clientWidth / imgRatio;
+      offsetY = (clientHeight - actualHeight) / 2;
+    }
+  }
+
+  // Handle CSS padding inside the element
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+
+  return {
+    width: actualWidth,
+    height: actualHeight,
+    left: offsetX + paddingLeft,
+    top: offsetY + paddingTop
+  };
+}
+
+function updateOverlayPosition(overlay, img) {
+  const xmin = parseFloat(overlay.dataset.xmin);
+  const ymin = parseFloat(overlay.dataset.ymin);
+  const widthRaw = parseFloat(overlay.dataset.widthRaw);
+  const heightRaw = parseFloat(overlay.dataset.heightRaw);
+
+  const rect = getRenderedImageRect(img);
+
+  // Position relative to wrapper.
+  // img.offsetTop handles margin/position shifts of the image within the wrapper.
+  // rect.top handles internal letterboxing from object-fit and padding.
+  const pxTop = img.offsetTop + rect.top + (ymin / 1000) * rect.height;
+  const pxLeft = img.offsetLeft + rect.left + (xmin / 1000) * rect.width;
+  const pxWidth = (widthRaw / 1000) * rect.width;
+  const pxHeight = (heightRaw / 1000) * rect.height;
+
+  overlay.style.top = `${pxTop}px`;
+  overlay.style.left = `${pxLeft}px`;
+  overlay.style.width = `${pxWidth}px`;
+  overlay.style.height = `${pxHeight}px`;
+
+  const textSpan = overlay.querySelector('span');
+  if (textSpan) {
+    adjustFontSize(textSpan, pxWidth, pxHeight);
+  }
 }
 
 function adjustFontSize(span, maxWidth, maxHeight) {
